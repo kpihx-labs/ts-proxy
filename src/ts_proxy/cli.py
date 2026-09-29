@@ -6,34 +6,38 @@ RULES FOR CONTRIBUTORS:
 2. CONSISTENCY: Every command must route to its corresponding TailscaleClient method.
 """
 
-import json
 import asyncio
-import sys
-import os
-import typer
-import tempfile
 import functools
+import json
+import os
+import sys
+import tempfile
+from collections.abc import Callable
 from pathlib import Path
-from typing import Optional, Any, Callable, Dict
-from rich.console import Console
-from rich.table import Table
-from rich.panel import Panel
+from typing import Any
+
+import typer
 from pydantic import ValidationError
+from rich.console import Console
+from rich.panel import Panel
+from rich.table import Table
 
 from .api import (
     AuthManager,
     TailscaleClient,
 )
-from .exceptions import SecureProxyError
 from .config import (
     PERSISTED_SECRETS_PATH,
     VERSION,
+    dump_config_text,
+    ensure_secure_infra,
     get_config_value,
     set_config_value,
-    dump_config_text,
     write_config_text,
-    ensure_secure_infra,
 )
+from .doc import format_rich_help
+from .exceptions import SecureProxyError
+from .hitl import request_text_edit
 from .logger import setup_logging
 from .models import (
     ACLUpdatePayload,
@@ -53,8 +57,6 @@ from .models import (
     UserRolePayload,
     WebhookPayload,
 )
-from .hitl import request_text_edit
-from .doc import format_rich_help
 
 console = Console()
 
@@ -109,8 +111,7 @@ def autosave_output(func: Callable):
         if isinstance(result, dict) and "status" in result:
             status_color = (
                 "green"
-                if str(result["status"]).startswith("2")
-                or result["status"] == "approved"
+                if str(result["status"]).startswith("2") or result["status"] == "approved"
                 else "red"
             )
             console.print(
@@ -155,7 +156,7 @@ def _render_as_table(data: Any):
     console.print(table)
 
 
-def parse_payload(payload_str: Optional[str]) -> dict:
+def parse_payload(payload_str: str | None) -> dict:
     if not payload_str:
         return {}
 
@@ -200,14 +201,14 @@ app = typer.Typer(
 
 @app.callback()
 def main(
-    version: Optional[bool] = typer.Option(
+    version: bool | None = typer.Option(
         None,
         "--version",
         callback=version_callback,
         is_eager=True,
         help="Show version and exit.",
     ),
-    port: Optional[int] = typer.Option(
+    port: int | None = typer.Option(
         None,
         "--port",
         "-p",
@@ -220,7 +221,6 @@ def main(
         from .config import set_hitl_port
 
         set_hitl_port(port)
-    pass
 
 
 # --- Whitelisted Config Mapping ---
@@ -250,9 +250,7 @@ def get_client() -> TailscaleClient:
         # Resolves via env, explicitly, or persisted session
         auth = AuthManager()
         if not auth.client_id or not auth.client_secret:
-            raise SecureProxyError(
-                "No credentials found. Please run 'ts-proxy admin login' first."
-            )
+            raise SecureProxyError("No credentials found. Please run 'ts-proxy admin login' first.")
         return TailscaleClient(auth)
     except SecureProxyError as e:
         console.print_json(data={"error": str(e)})
@@ -274,9 +272,7 @@ def output_result(result: any):
 
 def handle_error(e: Exception):
     if isinstance(e, ValidationError):
-        output_result(
-            {"status": "error", "message": "Validation failed", "errors": e.errors()}
-        )
+        output_result({"status": "error", "message": "Validation failed", "errors": e.errors()})
     else:
         output_result({"status": "error", "message": str(e)})
     sys.exit(1)
@@ -289,9 +285,7 @@ def handle_error(e: Exception):
 def admin_login():
     """Interactive login to Tailscale API."""
     console.print("[bold yellow]ts-proxy Login[/bold yellow]")
-    console.print(
-        "1. Go to: [blue]https://login.tailscale.com/admin/settings/oauth[/blue]"
-    )
+    console.print("1. Go to: [blue]https://login.tailscale.com/admin/settings/oauth[/blue]")
     console.print("2. Create a client with required scopes (e.g., devices:read).")
     console.print("3. Enter the credentials below:\n")
 
@@ -387,9 +381,7 @@ def config_get(path: str):
     """Retrieve a specific configuration value."""
     if path not in CONFIG_WHITELIST:
         handle_error(
-            SecureProxyError(
-                f"Configuration key '{path}' is not authorized for direct access."
-            )
+            SecureProxyError(f"Configuration key '{path}' is not authorized for direct access.")
         )
 
     real_path = CONFIG_WHITELIST[path]
@@ -405,9 +397,7 @@ def config_set(path: str, value: str):
     """Update a specific configuration value."""
     if path not in CONFIG_WHITELIST:
         handle_error(
-            SecureProxyError(
-                f"Configuration key '{path}' is not authorized for modification."
-            )
+            SecureProxyError(f"Configuration key '{path}' is not authorized for modification.")
         )
 
     real_path = CONFIG_WHITELIST[path]
@@ -441,16 +431,12 @@ def config_edit(rationale: str = RationaleOption):
             )
         )
         if edited_yaml is None:
-            output_result(
-                {"status": "rejected", "message": "Configuration edit cancelled."}
-            )
+            output_result({"status": "rejected", "message": "Configuration edit cancelled."})
             sys.exit(0)
 
         # Validate and write
         write_config_text(edited_yaml)
-        output_result(
-            {"status": "approved", "message": "Configuration successfully updated."}
-        )
+        output_result({"status": "approved", "message": "Configuration successfully updated."})
     except Exception as e:
         handle_error(e)
 
@@ -463,7 +449,7 @@ def config_edit(rationale: str = RationaleOption):
 def authorize_device(
     payload: str = typer.Argument(..., help="JSON payload or path to JSON file."),
     rationale: str = RationaleOption,
-    output_file: Optional[Path] = typer.Option(None, "--output-file", "-o"),
+    output_file: Path | None = typer.Option(None, "--output-file", "-o"),
     output_format: str = typer.Option("json", "--format", "-f"),
 ):
     """Authorize a pending device. (Requires Rationale)"""
@@ -477,7 +463,7 @@ def authorize_device(
 @autosave_output
 def create_authkey(
     payload: str = typer.Argument(..., help="JSON payload or path to JSON file."),
-    output_file: Optional[Path] = typer.Option(None, "--output-file", "-o"),
+    output_file: Path | None = typer.Option(None, "--output-file", "-o"),
     output_format: str = typer.Option("json", "--format", "-f"),
 ):
     """Create a new authentication key."""
@@ -492,7 +478,7 @@ def create_authkey(
 def create_invitation(
     payload: str = typer.Argument(..., help="JSON payload or path to JSON file."),
     rationale: str = RationaleOption,
-    output_file: Optional[Path] = typer.Option(None, "--output-file", "-o"),
+    output_file: Path | None = typer.Option(None, "--output-file", "-o"),
     output_format: str = typer.Option("json", "--format", "-f"),
 ):
     """Create a new tailnet invitation. (Requires Rationale)"""
@@ -507,7 +493,7 @@ def create_invitation(
 def create_posture_check(
     payload: str = typer.Argument(..., help="JSON payload or path to JSON file."),
     rationale: str = RationaleOption,
-    output_file: Optional[Path] = typer.Option(None, "--output-file", "-o"),
+    output_file: Path | None = typer.Option(None, "--output-file", "-o"),
     output_format: str = typer.Option("json", "--format", "-f"),
 ):
     """Create a new posture check. (Requires Rationale)"""
@@ -521,7 +507,7 @@ def create_posture_check(
 @autosave_output
 def create_webhook(
     payload: str = typer.Argument(..., help="JSON payload or path to JSON file."),
-    output_file: Optional[Path] = typer.Option(None, "--output-file", "-o"),
+    output_file: Path | None = typer.Option(None, "--output-file", "-o"),
     output_format: str = typer.Option("json", "--format", "-f"),
 ):
     """Create a new webhook."""
@@ -536,7 +522,7 @@ def create_webhook(
 def delete_authkey(
     payload: str = typer.Argument(..., help="JSON payload or path to JSON file."),
     rationale: str = RationaleOption,
-    output_file: Optional[Path] = typer.Option(None, "--output-file", "-o"),
+    output_file: Path | None = typer.Option(None, "--output-file", "-o"),
     output_format: str = typer.Option("json", "--format", "-f"),
 ):
     """Delete an authentication key. (Requires Rationale)"""
@@ -551,7 +537,7 @@ def delete_authkey(
 def delete_device(
     payload: str = typer.Argument(..., help="JSON payload or path to JSON file."),
     rationale: str = RationaleOption,
-    output_file: Optional[Path] = typer.Option(None, "--output-file", "-o"),
+    output_file: Path | None = typer.Option(None, "--output-file", "-o"),
     output_format: str = typer.Option("json", "--format", "-f"),
 ):
     """Delete a device from the tailnet. (Requires Rationale)"""
@@ -566,7 +552,7 @@ def delete_device(
 def delete_invitation(
     payload: str = typer.Argument(..., help="JSON payload or path to JSON file."),
     rationale: str = RationaleOption,
-    output_file: Optional[Path] = typer.Option(None, "--output-file", "-o"),
+    output_file: Path | None = typer.Option(None, "--output-file", "-o"),
     output_format: str = typer.Option("json", "--format", "-f"),
 ):
     """Delete a tailnet invitation. (Requires Rationale)"""
@@ -581,7 +567,7 @@ def delete_invitation(
 def delete_posture_check(
     payload: str = typer.Argument(..., help="JSON payload or path to JSON file."),
     rationale: str = RationaleOption,
-    output_file: Optional[Path] = typer.Option(None, "--output-file", "-o"),
+    output_file: Path | None = typer.Option(None, "--output-file", "-o"),
     output_format: str = typer.Option("json", "--format", "-f"),
 ):
     """Delete a posture check. (Requires Rationale)"""
@@ -596,7 +582,7 @@ def delete_posture_check(
 def delete_webhook(
     payload: str = typer.Argument(..., help="JSON payload or path to JSON file."),
     rationale: str = RationaleOption,
-    output_file: Optional[Path] = typer.Option(None, "--output-file", "-o"),
+    output_file: Path | None = typer.Option(None, "--output-file", "-o"),
     output_format: str = typer.Option("json", "--format", "-f"),
 ):
     """Delete a webhook. (Requires Rationale)"""
@@ -611,7 +597,7 @@ def delete_webhook(
 def expire_device(
     payload: str = typer.Argument(..., help="JSON payload or path to JSON file."),
     rationale: str = RationaleOption,
-    output_file: Optional[Path] = typer.Option(None, "--output-file", "-o"),
+    output_file: Path | None = typer.Option(None, "--output-file", "-o"),
     output_format: str = typer.Option("json", "--format", "-f"),
 ):
     """Expire a device node key. (Requires Rationale)"""
@@ -624,8 +610,8 @@ def expire_device(
 @app_do.command("get-acl")
 @autosave_output
 def get_acl(
-    payload: Optional[str] = typer.Argument(None),
-    output_file: Optional[Path] = typer.Option(None, "--output-file", "-o"),
+    payload: str | None = typer.Argument(None),
+    output_file: Path | None = typer.Option(None, "--output-file", "-o"),
     output_format: str = typer.Option("json", "--format", "-f"),
 ):
     """Retrieve the current Access Control List (ACL)."""
@@ -637,7 +623,7 @@ def get_acl(
 @app_do.command("get-contacts")
 @autosave_output
 def get_contacts(
-    output_file: Optional[Path] = typer.Option(None, "--output-file", "-o"),
+    output_file: Path | None = typer.Option(None, "--output-file", "-o"),
     output_format: str = typer.Option("json", "--format", "-f"),
 ):
     """Retrieve tailnet contact information."""
@@ -649,7 +635,7 @@ def get_contacts(
 @autosave_output
 def get_device(
     payload: str = typer.Argument(..., help="JSON payload or path to JSON file."),
-    output_file: Optional[Path] = typer.Option(None, "--output-file", "-o"),
+    output_file: Path | None = typer.Option(None, "--output-file", "-o"),
     output_format: str = typer.Option("json", "--format", "-f"),
 ):
     """Retrieve details for a specific device."""
@@ -662,8 +648,8 @@ def get_device(
 @app_do.command("get-dns-nameservers")
 @autosave_output
 def get_dns_nameservers(
-    payload: Optional[str] = typer.Argument(None),
-    output_file: Optional[Path] = typer.Option(None, "--output-file", "-o"),
+    payload: str | None = typer.Argument(None),
+    output_file: Path | None = typer.Option(None, "--output-file", "-o"),
     output_format: str = typer.Option("json", "--format", "-f"),
 ):
     """Retrieve global DNS nameservers."""
@@ -675,8 +661,8 @@ def get_dns_nameservers(
 @app_do.command("get-dns-preferences")
 @autosave_output
 def get_dns_preferences(
-    payload: Optional[str] = typer.Argument(None),
-    output_file: Optional[Path] = typer.Option(None, "--output-file", "-o"),
+    payload: str | None = typer.Argument(None),
+    output_file: Path | None = typer.Option(None, "--output-file", "-o"),
     output_format: str = typer.Option("json", "--format", "-f"),
 ):
     """Retrieve DNS preferences for the tailnet."""
@@ -688,7 +674,7 @@ def get_dns_preferences(
 @autosave_output
 def get_invitation(
     payload: str = typer.Argument(..., help="JSON payload or path to JSON file."),
-    output_file: Optional[Path] = typer.Option(None, "--output-file", "-o"),
+    output_file: Path | None = typer.Option(None, "--output-file", "-o"),
     output_format: str = typer.Option("json", "--format", "-f"),
 ):
     """Retrieve details for a tailnet invitation."""
@@ -702,7 +688,7 @@ def get_invitation(
 @autosave_output
 def get_posture_check(
     payload: str = typer.Argument(..., help="JSON payload or path to JSON file."),
-    output_file: Optional[Path] = typer.Option(None, "--output-file", "-o"),
+    output_file: Path | None = typer.Option(None, "--output-file", "-o"),
     output_format: str = typer.Option("json", "--format", "-f"),
 ):
     """Retrieve details for a posture check."""
@@ -715,8 +701,8 @@ def get_posture_check(
 @app_do.command("get-search-paths")
 @autosave_output
 def get_search_paths(
-    payload: Optional[str] = typer.Argument(None),
-    output_file: Optional[Path] = typer.Option(None, "--output-file", "-o"),
+    payload: str | None = typer.Argument(None),
+    output_file: Path | None = typer.Option(None, "--output-file", "-o"),
     output_format: str = typer.Option("json", "--format", "-f"),
 ):
     """Retrieve DNS search paths."""
@@ -728,7 +714,7 @@ def get_search_paths(
 @app_do.command("get-settings")
 @autosave_output
 def get_settings(
-    output_file: Optional[Path] = typer.Option(None, "--output-file", "-o"),
+    output_file: Path | None = typer.Option(None, "--output-file", "-o"),
     output_format: str = typer.Option("json", "--format", "-f"),
 ):
     """Retrieve tailnet settings."""
@@ -740,7 +726,7 @@ def get_settings(
 @autosave_output
 def get_user(
     payload: str = typer.Argument(..., help="JSON payload or path to JSON file."),
-    output_file: Optional[Path] = typer.Option(None, "--output-file", "-o"),
+    output_file: Path | None = typer.Option(None, "--output-file", "-o"),
     output_format: str = typer.Option("json", "--format", "-f"),
 ):
     """Retrieve details for a specific user."""
@@ -754,7 +740,7 @@ def get_user(
 @autosave_output
 def get_webhook(
     payload: str = typer.Argument(..., help="JSON payload or path to JSON file."),
-    output_file: Optional[Path] = typer.Option(None, "--output-file", "-o"),
+    output_file: Path | None = typer.Option(None, "--output-file", "-o"),
     output_format: str = typer.Option("json", "--format", "-f"),
 ):
     """Retrieve details for a specific webhook."""
@@ -767,8 +753,8 @@ def get_webhook(
 @app_do.command("list-authkeys")
 @autosave_output
 def list_authkeys(
-    payload: Optional[str] = typer.Argument(None),
-    output_file: Optional[Path] = typer.Option(None, "--output-file", "-o"),
+    payload: str | None = typer.Argument(None),
+    output_file: Path | None = typer.Option(None, "--output-file", "-o"),
     output_format: str = typer.Option("json", "--format", "-f"),
 ):
     """List all active auth keys."""
@@ -780,8 +766,8 @@ def list_authkeys(
 @app_do.command("list-devices")
 @autosave_output
 def list_devices(
-    payload: Optional[str] = typer.Argument(None),
-    output_file: Optional[Path] = typer.Option(None, "--output-file", "-o"),
+    payload: str | None = typer.Argument(None),
+    output_file: Path | None = typer.Option(None, "--output-file", "-o"),
     output_format: str = typer.Option("json", "--format", "-f"),
 ):
     """List all devices in the tailnet."""
@@ -792,7 +778,7 @@ def list_devices(
 @app_do.command("list-invitations")
 @autosave_output
 def list_invitations(
-    output_file: Optional[Path] = typer.Option(None, "--output-file", "-o"),
+    output_file: Path | None = typer.Option(None, "--output-file", "-o"),
     output_format: str = typer.Option("json", "--format", "-f"),
 ):
     """List all pending invitations."""
@@ -803,7 +789,7 @@ def list_invitations(
 @app_do.command("list-posture-checks")
 @autosave_output
 def list_posture_checks(
-    output_file: Optional[Path] = typer.Option(None, "--output-file", "-o"),
+    output_file: Path | None = typer.Option(None, "--output-file", "-o"),
     output_format: str = typer.Option("json", "--format", "-f"),
 ):
     """List all posture checks."""
@@ -814,7 +800,7 @@ def list_posture_checks(
 @app_do.command("list-users")
 @autosave_output
 def list_users(
-    output_file: Optional[Path] = typer.Option(None, "--output-file", "-o"),
+    output_file: Path | None = typer.Option(None, "--output-file", "-o"),
     output_format: str = typer.Option("json", "--format", "-f"),
 ):
     """List all users in the tailnet."""
@@ -825,8 +811,8 @@ def list_users(
 @app_do.command("list-webhooks")
 @autosave_output
 def list_webhooks(
-    payload: Optional[str] = typer.Argument(None),
-    output_file: Optional[Path] = typer.Option(None, "--output-file", "-o"),
+    payload: str | None = typer.Argument(None),
+    output_file: Path | None = typer.Option(None, "--output-file", "-o"),
     output_format: str = typer.Option("json", "--format", "-f"),
 ):
     """List all configured webhooks."""
@@ -840,7 +826,7 @@ def list_webhooks(
 def rename_device(
     payload: str = typer.Argument(..., help="JSON payload or path to JSON file."),
     rationale: str = RationaleOption,
-    output_file: Optional[Path] = typer.Option(None, "--output-file", "-o"),
+    output_file: Path | None = typer.Option(None, "--output-file", "-o"),
     output_format: str = typer.Option("json", "--format", "-f"),
 ):
     """Rename a device. (Requires Rationale)"""
@@ -857,7 +843,7 @@ def rename_device(
 def restore_user(
     payload: str = typer.Argument(..., help="JSON payload or path to JSON file."),
     rationale: str = RationaleOption,
-    output_file: Optional[Path] = typer.Option(None, "--output-file", "-o"),
+    output_file: Path | None = typer.Option(None, "--output-file", "-o"),
     output_format: str = typer.Option("json", "--format", "-f"),
 ):
     """Restore a suspended user. (Requires Rationale)"""
@@ -872,7 +858,7 @@ def restore_user(
 def rotate_webhook_secret(
     payload: str = typer.Argument(..., help="JSON payload or path to JSON file."),
     rationale: str = RationaleOption,
-    output_file: Optional[Path] = typer.Option(None, "--output-file", "-o"),
+    output_file: Path | None = typer.Option(None, "--output-file", "-o"),
     output_format: str = typer.Option("json", "--format", "-f"),
 ):
     """Rotate a webhook shared secret. (Requires Rationale)"""
@@ -887,7 +873,7 @@ def rotate_webhook_secret(
 def set_device_key_expiry(
     payload: str = typer.Argument(..., help="JSON payload or path to JSON file."),
     rationale: str = RationaleOption,
-    output_file: Optional[Path] = typer.Option(None, "--output-file", "-o"),
+    output_file: Path | None = typer.Option(None, "--output-file", "-o"),
     output_format: str = typer.Option("json", "--format", "-f"),
 ):
     """Disable/Enable node key expiry for a device. (Requires Rationale)"""
@@ -902,7 +888,7 @@ def set_device_key_expiry(
 def set_subnet_routes(
     payload: str = typer.Argument(..., help="JSON payload or path to JSON file."),
     rationale: str = RationaleOption,
-    output_file: Optional[Path] = typer.Option(None, "--output-file", "-o"),
+    output_file: Path | None = typer.Option(None, "--output-file", "-o"),
     output_format: str = typer.Option("json", "--format", "-f"),
 ):
     """Configure subnet routes for a device. (Requires Rationale)"""
@@ -917,7 +903,7 @@ def set_subnet_routes(
 def suspend_user(
     payload: str = typer.Argument(..., help="JSON payload or path to JSON file."),
     rationale: str = RationaleOption,
-    output_file: Optional[Path] = typer.Option(None, "--output-file", "-o"),
+    output_file: Path | None = typer.Option(None, "--output-file", "-o"),
     output_format: str = typer.Option("json", "--format", "-f"),
 ):
     """Suspend a user account. (Requires Rationale)"""
@@ -931,7 +917,7 @@ def suspend_user(
 @autosave_output
 def test_webhook(
     payload: str = typer.Argument(..., help="JSON payload or path to JSON file."),
-    output_file: Optional[Path] = typer.Option(None, "--output-file", "-o"),
+    output_file: Path | None = typer.Option(None, "--output-file", "-o"),
     output_format: str = typer.Option("json", "--format", "-f"),
 ):
     """Send a test event to a webhook."""
@@ -946,7 +932,7 @@ def test_webhook(
 def update_acl(
     payload: str = typer.Argument(..., help="JSON payload or path to JSON file."),
     rationale: str = RationaleOption,
-    output_file: Optional[Path] = typer.Option(None, "--output-file", "-o"),
+    output_file: Path | None = typer.Option(None, "--output-file", "-o"),
     output_format: str = typer.Option("json", "--format", "-f"),
 ):
     """Update the tailnet Access Control List (ACL). (Requires Rationale)"""
@@ -964,7 +950,7 @@ def update_acl(
 def update_contacts(
     payload: str = typer.Argument(..., help="JSON payload or path to JSON file."),
     rationale: str = RationaleOption,
-    output_file: Optional[Path] = typer.Option(None, "--output-file", "-o"),
+    output_file: Path | None = typer.Option(None, "--output-file", "-o"),
     output_format: str = typer.Option("json", "--format", "-f"),
 ):
     """Update tailnet contact information. (Requires Rationale)"""
@@ -979,20 +965,16 @@ def update_contacts(
 def update_device(
     payload: str = typer.Argument(..., help="JSON payload or path to JSON file."),
     rationale: str = RationaleOption,
-    output_file: Optional[Path] = typer.Option(None, "--output-file", "-o"),
+    output_file: Path | None = typer.Option(None, "--output-file", "-o"),
     output_format: str = typer.Option("json", "--format", "-f"),
 ):
     """Update device configuration. (Requires Rationale)"""
     params = parse_payload(payload)
     validated = DeviceUpdatePayload(**params)
     client = get_client()
-    current_device = run_async(
-        client.get_device(DeviceIDPayload(device_id=validated.device_id))
-    )
+    current_device = run_async(client.get_device(DeviceIDPayload(device_id=validated.device_id)))
     return run_async(
-        client.update_device(
-            validated, rationale=rationale, original_payload=current_device
-        )
+        client.update_device(validated, rationale=rationale, original_payload=current_device)
     )
 
 
@@ -1001,7 +983,7 @@ def update_device(
 def update_dns_nameservers(
     payload: str = typer.Argument(..., help="JSON payload or path to JSON file."),
     rationale: str = RationaleOption,
-    output_file: Optional[Path] = typer.Option(None, "--output-file", "-o"),
+    output_file: Path | None = typer.Option(None, "--output-file", "-o"),
     output_format: str = typer.Option("json", "--format", "-f"),
 ):
     """Update global DNS nameservers. (Requires Rationale)"""
@@ -1016,7 +998,7 @@ def update_dns_nameservers(
 def update_dns_preferences(
     payload: str = typer.Argument(..., help="JSON payload or path to JSON file."),
     rationale: str = RationaleOption,
-    output_file: Optional[Path] = typer.Option(None, "--output-file", "-o"),
+    output_file: Path | None = typer.Option(None, "--output-file", "-o"),
     output_format: str = typer.Option("json", "--format", "-f"),
 ):
     """Update DNS preferences. (Requires Rationale)"""
@@ -1031,7 +1013,7 @@ def update_dns_preferences(
 def update_posture_check(
     payload: str = typer.Argument(..., help="JSON payload or path to JSON file."),
     rationale: str = RationaleOption,
-    output_file: Optional[Path] = typer.Option(None, "--output-file", "-o"),
+    output_file: Path | None = typer.Option(None, "--output-file", "-o"),
     output_format: str = typer.Option("json", "--format", "-f"),
 ):
     """Update an existing posture check. (Requires Rationale)"""
@@ -1046,7 +1028,7 @@ def update_posture_check(
 def update_search_paths(
     payload: str = typer.Argument(..., help="JSON payload or path to JSON file."),
     rationale: str = RationaleOption,
-    output_file: Optional[Path] = typer.Option(None, "--output-file", "-o"),
+    output_file: Path | None = typer.Option(None, "--output-file", "-o"),
     output_format: str = typer.Option("json", "--format", "-f"),
 ):
     """Update DNS search paths. (Requires Rationale)"""
@@ -1061,7 +1043,7 @@ def update_search_paths(
 def update_settings(
     payload: str = typer.Argument(..., help="JSON payload or path to JSON file."),
     rationale: str = RationaleOption,
-    output_file: Optional[Path] = typer.Option(None, "--output-file", "-o"),
+    output_file: Path | None = typer.Option(None, "--output-file", "-o"),
     output_format: str = typer.Option("json", "--format", "-f"),
 ):
     """Update tailnet settings. (Requires Rationale)"""
@@ -1076,7 +1058,7 @@ def update_settings(
 def update_user_role(
     payload: str = typer.Argument(..., help="JSON payload or path to JSON file."),
     rationale: str = RationaleOption,
-    output_file: Optional[Path] = typer.Option(None, "--output-file", "-o"),
+    output_file: Path | None = typer.Option(None, "--output-file", "-o"),
     output_format: str = typer.Option("json", "--format", "-f"),
 ):
     """Update a user's role. (Requires Rationale)"""
@@ -1088,7 +1070,7 @@ def update_user_role(
 
 # --- Documentation Injection (STRICT ALPHABETICAL ORDER) ---
 
-_COMMAND_TO_API: Dict[str, Callable] = {
+_COMMAND_TO_API: dict[str, Callable] = {
     "authorize-device": TailscaleClient.authorize_device,
     "create-authkey": TailscaleClient.create_authkey,
     "create-invitation": TailscaleClient.create_invitation,

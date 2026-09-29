@@ -27,9 +27,23 @@ dev = [
     "pytest>=9.0.2",
     "pytest-asyncio>=0.23.5",
     "pytest-cov>=7.0.0",
-    "ruff>=0.9.0",
 ]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 python_files = ["test_*.py"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+# Accepted codebase patterns: fail-closed blind exception handling (BLE001),
+# defensive nested patch blocks in tests (SIM117), deliberate
+# try/except/pass guards (S110).
+ignore = ["BLE001", "SIM117", "S110"]
+
+[tool.ruff.lint.flake8-bugbear]
+# typer.Argument / typer.Option are immutable factories required inline by
+# typer, so B008's concern does not apply to them (same pattern as k-nobg).
+extend-immutable-calls = ["typer.Argument", "typer.Option"]

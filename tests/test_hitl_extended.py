@@ -1,16 +1,18 @@
-import pytest
-import json
 import asyncio
 import io
-from unittest.mock import patch, MagicMock
-from ts_proxy.hitl import (
-    HITLServer,
-    HITLResponse,
-    request_approval,
-    require_approval,
-    request_text_edit,
-)
+import json
+from unittest.mock import MagicMock, patch
+
+import pytest
+
 from ts_proxy.exceptions import SecureProxyError
+from ts_proxy.hitl import (
+    HITLResponse,
+    HITLServer,
+    request_approval,
+    request_text_edit,
+    require_approval,
+)
 
 
 class MockRequest:
@@ -271,13 +273,11 @@ async def test_request_approval_full():
             await asyncio.sleep(0.1)
             if not HITLServer.active_requests:
                 return
-            request_id = list(HITLServer.active_requests.keys())[0]
+            request_id = next(iter(HITLServer.active_requests.keys()))
             HITLServer.active_requests[request_id]["result"] = HITLResponse(
                 status="APPROVED", payload={"ok": True}
             )
-            HITLServer.active_requests[request_id]["comment_buffer"] = (
-                "buffered comment"
-            )
+            HITLServer.active_requests[request_id]["comment_buffer"] = "buffered comment"
             HITLServer.active_requests[request_id]["event"].set()
 
         task = asyncio.create_task(set_event())
@@ -292,9 +292,7 @@ async def test_request_approval_full():
 @pytest.mark.asyncio
 async def test_request_approval_port_retry():
     with (
-        patch(
-            "ts_proxy.hitl.HTTPServer", side_effect=[OSError("Port busy"), MagicMock()]
-        ),
+        patch("ts_proxy.hitl.HTTPServer", side_effect=[OSError("Port busy"), MagicMock()]),
         patch("ts_proxy.hitl.threading.Thread"),
         patch("ts_proxy.hitl.webbrowser.open"),
         patch("ts_proxy.hitl.sys.stdin.isatty", return_value=False),
@@ -302,10 +300,8 @@ async def test_request_approval_port_retry():
         # Simulate event set
         async def set_event():
             await asyncio.sleep(0.1)
-            request_id = list(HITLServer.active_requests.keys())[0]
-            HITLServer.active_requests[request_id]["result"] = HITLResponse(
-                status="APPROVED"
-            )
+            request_id = next(iter(HITLServer.active_requests.keys()))
+            HITLServer.active_requests[request_id]["result"] = HITLResponse(status="APPROVED")
             HITLServer.active_requests[request_id]["event"].set()
 
         asyncio.create_task(set_event())
@@ -336,12 +332,8 @@ async def test_require_approval_model_validation_kwargs():
 
     client = TestClient()
     with patch("ts_proxy.hitl.request_approval") as mock_req:
-        mock_req.return_value = HITLResponse(
-            status="APPROVED", payload={"device_id": "new_id"}
-        )
-        res = await client.my_action(
-            payload=DeviceIDPayload(device_id="old_id"), rationale="r"
-        )
+        mock_req.return_value = HITLResponse(status="APPROVED", payload={"device_id": "new_id"})
+        res = await client.my_action(payload=DeviceIDPayload(device_id="old_id"), rationale="r")
         assert res.device_id == "new_id"
 
 
@@ -371,9 +363,7 @@ async def test_require_approval_model_validation():
 
     client = TestClient()
     with patch("ts_proxy.hitl.request_approval") as mock_req:
-        mock_req.return_value = HITLResponse(
-            status="APPROVED", payload={"device_id": "new_id"}
-        )
+        mock_req.return_value = HITLResponse(status="APPROVED", payload={"device_id": "new_id"})
         res = await client.my_action(DeviceIDPayload(device_id="old_id"))
         assert res.device_id == "new_id"
         assert isinstance(res, DeviceIDPayload)

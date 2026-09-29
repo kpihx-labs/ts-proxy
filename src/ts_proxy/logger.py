@@ -1,6 +1,7 @@
 import logging
 from logging.handlers import RotatingFileHandler
-from .config import LOG_PATH, get_config_value, ensure_secure_infra
+
+from .config import LOG_PATH, ensure_secure_infra, get_config_value
 
 
 def setup_logging():
@@ -25,9 +26,7 @@ def setup_logging():
             # Ensure infra is secure before opening log file
             ensure_secure_infra()
 
-            file_handler = RotatingFileHandler(
-                LOG_PATH, maxBytes=1024 * 1024, backupCount=5
-            )
+            file_handler = RotatingFileHandler(LOG_PATH, maxBytes=1024 * 1024, backupCount=5)
             file_formatter = logging.Formatter(
                 "%(asctime)s - %(name)s - %(levelname)s - %(message)s"
             )

@@ -1,6 +1,6 @@
-from typing import Optional, Dict, Any, List
-from pydantic import BaseModel, Field, ConfigDict
+from typing import Any
 
+from pydantic import BaseModel, ConfigDict, Field
 
 # --- Strong Typing Models ---
 
@@ -19,24 +19,18 @@ class DeviceNamePayload(BaseModel):
 class DeviceUpdatePayload(BaseModel):
     model_config = ConfigDict(extra="forbid")
     device_id: str = Field(..., description="The unique identifier (ID) of the device.")
-    tags: List[str] = Field(
-        ..., description="List of tags to assign (e.g., ['tag:server'])."
-    )
+    tags: list[str] = Field(..., description="List of tags to assign (e.g., ['tag:server']).")
 
 
 class SubnetRoutesPayload(BaseModel):
     model_config = ConfigDict(extra="forbid")
     device_id: str = Field(..., description="The unique identifier (ID) of the device.")
-    routes: List[str] = Field(
-        ..., description="List of CIDR strings (e.g., ['10.0.0.0/24'])."
-    )
+    routes: list[str] = Field(..., description="List of CIDR strings (e.g., ['10.0.0.0/24']).")
 
 
 class ACLUpdatePayload(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    hujson_payload: str = Field(
-        ..., description="The raw HuJSON text content of the policy."
-    )
+    hujson_payload: str = Field(..., description="The raw HuJSON text content of the policy.")
 
 
 class DNSPreferencesPayload(BaseModel):
@@ -46,33 +40,27 @@ class DNSPreferencesPayload(BaseModel):
 
 class NameserversPayload(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    nameservers: List[str] = Field(
-        ..., description="List of DNS nameserver IP addresses."
-    )
+    nameservers: list[str] = Field(..., description="List of DNS nameserver IP addresses.")
 
 
 class SearchPathsPayload(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    paths: List[str] = Field(..., description="List of DNS search paths.")
+    paths: list[str] = Field(..., description="List of DNS search paths.")
 
 
 class AuthKeyPayload(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    capabilities: Dict[str, Any] = Field(
+    capabilities: dict[str, Any] = Field(
         ...,
         description="Key capabilities (e.g., {'devices': {'create': {'reusable': true, 'preauthorized': true}}}).",
     )
-    expirySeconds: Optional[int] = Field(
-        None, description="Key expiry time in seconds."
-    )
+    expirySeconds: int | None = Field(None, description="Key expiry time in seconds.")
 
 
 class WebhookPayload(BaseModel):
     model_config = ConfigDict(extra="forbid")
     endpointUrl: str = Field(..., description="The destination URL for webhook events.")
-    subscriptions: List[str] = Field(
-        ..., description="List of event types to subscribe to."
-    )
+    subscriptions: list[str] = Field(..., description="List of event types to subscribe to.")
 
 
 class UserIDPayload(BaseModel):
@@ -83,9 +71,7 @@ class UserIDPayload(BaseModel):
 class UserRolePayload(BaseModel):
     model_config = ConfigDict(extra="forbid")
     user_id: str = Field(..., description="The unique identifier (ID) of the user.")
-    role: str = Field(
-        ..., description="New role for the user (e.g., 'admin', 'member')."
-    )
+    role: str = Field(..., description="New role for the user (e.g., 'admin', 'member').")
 
 
 class DeviceExpiryPayload(BaseModel):
@@ -102,9 +88,7 @@ class DeviceKeyExpiryPayload(BaseModel):
 
 class PostureCheckPayload(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    id: Optional[str] = Field(
-        None, description="The ID of the posture check (for updates)."
-    )
+    id: str | None = Field(None, description="The ID of the posture check (for updates).")
     type: str = Field(..., description="Type of posture check.")
     description: str = Field(..., description="Description of the check.")
     value: Any = Field(..., description="Value for the check.")
@@ -112,11 +96,9 @@ class PostureCheckPayload(BaseModel):
 
 class ContactPayload(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    account: Optional[Dict[str, str]] = Field(None, description="Account contact info.")
-    support: Optional[Dict[str, str]] = Field(None, description="Support contact info.")
-    security: Optional[Dict[str, str]] = Field(
-        None, description="Security contact info."
-    )
+    account: dict[str, str] | None = Field(None, description="Account contact info.")
+    support: dict[str, str] | None = Field(None, description="Support contact info.")
+    security: dict[str, str] | None = Field(None, description="Security contact info.")
 
 
 class SettingsPayload(BaseModel):

@@ -11,10 +11,15 @@ RULES FOR CONTRIBUTORS:
 """
 
 import json
+import logging
 import os
-import httpx
-from typing import Optional, Dict, Any, List
+from typing import Any
 
+import httpx
+
+from .config import PERSISTED_SECRETS_PATH
+from .exceptions import SecureProxyError
+from .hitl import require_approval
 from .models import (
     ACLUpdatePayload,
     AuthKeyPayload,
@@ -35,24 +40,18 @@ from .models import (
     WebhookPayload,
 )
 
-
-import logging
-from .exceptions import SecureProxyError
-from .config import PERSISTED_SECRETS_PATH
-from .hitl import require_approval
-
 logger = logging.getLogger("ts_proxy")
 
 
 class AuthManager:
-    def __init__(self, auth_file: Optional[str] = None):
-        self.client_id: Optional[str] = None
-        self.client_secret: Optional[str] = None
+    def __init__(self, auth_file: str | None = None):
+        self.client_id: str | None = None
+        self.client_secret: str | None = None
         self.tailnet: str = "-"  # Default to the token's associated tailnet
-        self._token: Optional[str] = None
+        self._token: str | None = None
         self._load_credentials(auth_file)
 
-    def _load_credentials(self, auth_file: Optional[str]):
+    def _load_credentials(self, auth_file: str | None):
         # 1. Explicit CLI Path
         if auth_file and os.path.exists(auth_file):
             self._load_from_json(auth_file)
@@ -73,7 +72,6 @@ class AuthManager:
             return
 
         # 4. Fallback
-        pass
 
     def _load_from_json(self, path: str):
         try:
@@ -86,9 +84,7 @@ class AuthManager:
             raise SecureProxyError("Failed to parse credentials file.")
 
         if not self.client_id or not self.client_secret:
-            raise SecureProxyError(
-                "Credentials file missing client_id or client_secret."
-            )
+            raise SecureProxyError("Credentials file missing client_id or client_secret.")
 
     async def get_access_token(self) -> str:
         if self._token:
@@ -104,12 +100,8 @@ class AuthManager:
                 },
             )
             if resp.status_code != 200:
-                logger.error(
-                    f"OAuth token fetch failed: {resp.status_code} - {resp.text}"
-                )
-                raise SecureProxyError(
-                    "OAuth token fetch failed. Verify credentials and scopes."
-                )
+                logger.error(f"OAuth token fetch failed: {resp.status_code} - {resp.text}")
+                raise SecureProxyError("OAuth token fetch failed. Verify credentials and scopes.")
 
             data = resp.json()
             self._token = data.get("access_token")
@@ -131,8 +123,8 @@ class TailscaleClient:
         self,
         method: str,
         endpoint: str,
-        json_data: Optional[Dict] = None,
-        data: Optional[Any] = None,
+        json_data: dict | None = None,
+        data: Any | None = None,
     ) -> httpx.Response:
         token = await self.auth.get_access_token()
         headers = {"Authorization": f"Bearer {token}"}
@@ -140,15 +132,11 @@ class TailscaleClient:
         try:
             async with httpx.AsyncClient() as client:
                 url = f"{self.BASE_URL}{endpoint}"
-                resp = await client.request(
-                    method, url, headers=headers, json=json_data, data=data
-                )
+                resp = await client.request(method, url, headers=headers, json=json_data, data=data)
                 logger.info(f"API Request: {method} {endpoint} -> {resp.status_code}")
 
                 if resp.status_code >= 400:
-                    err_msg = (
-                        f"API Request failed: {method} {endpoint} -> {resp.status_code}"
-                    )
+                    err_msg = f"API Request failed: {method} {endpoint} -> {resp.status_code}"
                     try:
                         detail = resp.json().get("message", "")
                         if detail:
@@ -160,14 +148,12 @@ class TailscaleClient:
         except SecureProxyError:
             raise
         except Exception as e:
-            raise SecureProxyError(f"Unexpected error: {str(e)}")
+            raise SecureProxyError(f"Unexpected error: {e!s}")
 
     # --- Tailscale Operations (STRICT ALPHABETICAL ORDER) ---
 
     @require_approval()
-    async def authorize_device(
-        self, payload: DeviceIDPayload, rationale: str = ""
-    ) -> Dict:
+    async def authorize_device(self, payload: DeviceIDPayload, rationale: str = "") -> dict:
         """
         Authorize a pending device.
 
@@ -192,7 +178,7 @@ class TailscaleClient:
         )
         return {"status": resp.status_code, "detail": "Device authorized"}
 
-    async def create_authkey(self, payload: AuthKeyPayload) -> Dict:
+    async def create_authkey(self, payload: AuthKeyPayload) -> dict:
         """
         Create a new authentication key.
 
@@ -218,9 +204,7 @@ class TailscaleClient:
         return resp.json()
 
     @require_approval()
-    async def create_invitation(
-        self, payload: InvitationPayload, rationale: str = ""
-    ) -> Dict:
+    async def create_invitation(self, payload: InvitationPayload, rationale: str = "") -> dict:
         """
         Create a new tailnet invitation.
 
@@ -247,9 +231,7 @@ class TailscaleClient:
         return resp.json()
 
     @require_approval()
-    async def create_posture_check(
-        self, payload: PostureCheckPayload, rationale: str = ""
-    ) -> Dict:
+    async def create_posture_check(self, payload: PostureCheckPayload, rationale: str = "") -> dict:
         """
         Create a new posture check.
 
@@ -276,7 +258,7 @@ class TailscaleClient:
         )
         return resp.json()
 
-    async def create_webhook(self, payload: WebhookPayload) -> Dict:
+    async def create_webhook(self, payload: WebhookPayload) -> dict:
         """
         Create a new webhook.
 
@@ -302,9 +284,7 @@ class TailscaleClient:
         return resp.json()
 
     @require_approval()
-    async def delete_authkey(
-        self, payload: DeviceIDPayload, rationale: str = ""
-    ) -> Dict:
+    async def delete_authkey(self, payload: DeviceIDPayload, rationale: str = "") -> dict:
         """
         Delete an authentication key.
 
@@ -327,9 +307,7 @@ class TailscaleClient:
         return {"status": resp.status_code, "detail": "Auth key deleted"}
 
     @require_approval()
-    async def delete_device(
-        self, payload: DeviceIDPayload, rationale: str = ""
-    ) -> Dict:
+    async def delete_device(self, payload: DeviceIDPayload, rationale: str = "") -> dict:
         """
         Delete a device from the tailnet.
 
@@ -351,9 +329,7 @@ class TailscaleClient:
         return {"status": resp.status_code, "detail": "Device deleted"}
 
     @require_approval()
-    async def delete_invitation(
-        self, payload: DeviceIDPayload, rationale: str = ""
-    ) -> Dict:
+    async def delete_invitation(self, payload: DeviceIDPayload, rationale: str = "") -> dict:
         """
         Delete a tailnet invitation.
 
@@ -375,9 +351,7 @@ class TailscaleClient:
         return {"status": resp.status_code, "detail": "Invitation deleted"}
 
     @require_approval()
-    async def delete_posture_check(
-        self, payload: DeviceIDPayload, rationale: str = ""
-    ) -> Dict:
+    async def delete_posture_check(self, payload: DeviceIDPayload, rationale: str = "") -> dict:
         """
         Delete a posture check.
 
@@ -401,9 +375,7 @@ class TailscaleClient:
         return {"status": resp.status_code, "detail": "Posture check deleted"}
 
     @require_approval()
-    async def delete_webhook(
-        self, payload: DeviceIDPayload, rationale: str = ""
-    ) -> Dict:
+    async def delete_webhook(self, payload: DeviceIDPayload, rationale: str = "") -> dict:
         """
         Delete a webhook.
 
@@ -426,9 +398,7 @@ class TailscaleClient:
         return {"status": resp.status_code, "detail": "Webhook deleted"}
 
     @require_approval()
-    async def expire_device(
-        self, payload: DeviceIDPayload, rationale: str = ""
-    ) -> Dict:
+    async def expire_device(self, payload: DeviceIDPayload, rationale: str = "") -> dict:
         """
         Expire a device's node key.
 
@@ -469,7 +439,7 @@ class TailscaleClient:
         resp = await self._request("GET", f"/tailnet/{self.auth.tailnet}/acl")
         return resp.text
 
-    async def get_contacts(self) -> Dict:
+    async def get_contacts(self) -> dict:
         """
         Retrieve tailnet contact information.
 
@@ -489,7 +459,7 @@ class TailscaleClient:
         resp = await self._request("GET", f"/tailnet/{self.auth.tailnet}/contacts")
         return resp.json().get("contacts", {})
 
-    async def get_device(self, payload: DeviceIDPayload) -> Dict:
+    async def get_device(self, payload: DeviceIDPayload) -> dict:
         """
         Retrieve details for a specific device.
 
@@ -510,7 +480,7 @@ class TailscaleClient:
         resp = await self._request("GET", f"/device/{payload.device_id}")
         return resp.json()
 
-    async def get_dns_nameservers(self) -> List[str]:
+    async def get_dns_nameservers(self) -> list[str]:
         """
         Retrieve global DNS nameservers.
 
@@ -527,12 +497,10 @@ class TailscaleClient:
             - Count nameservers:
                 `ts-proxy do get-dns-nameservers | jq length`
         """
-        resp = await self._request(
-            "GET", f"/tailnet/{self.auth.tailnet}/dns/nameservers"
-        )
+        resp = await self._request("GET", f"/tailnet/{self.auth.tailnet}/dns/nameservers")
         return resp.json().get("dns", [])
 
-    async def get_dns_preferences(self) -> Dict:
+    async def get_dns_preferences(self) -> dict:
         """
         Retrieve DNS preferences for the tailnet.
 
@@ -549,12 +517,10 @@ class TailscaleClient:
             - Save preferences:
                 `ts-proxy do get-dns-preferences -o dns_prefs.json`
         """
-        resp = await self._request(
-            "GET", f"/tailnet/{self.auth.tailnet}/dns/preferences"
-        )
+        resp = await self._request("GET", f"/tailnet/{self.auth.tailnet}/dns/preferences")
         return resp.json()
 
-    async def get_invitation(self, payload: DeviceIDPayload) -> Dict:
+    async def get_invitation(self, payload: DeviceIDPayload) -> dict:
         """
         Retrieve details for a tailnet invitation.
 
@@ -574,7 +540,7 @@ class TailscaleClient:
         resp = await self._request("GET", f"/user-invites/{payload.device_id}")
         return resp.json()
 
-    async def get_posture_check(self, payload: DeviceIDPayload) -> Dict:
+    async def get_posture_check(self, payload: DeviceIDPayload) -> dict:
         """
         Retrieve details for a posture check.
 
@@ -596,7 +562,7 @@ class TailscaleClient:
         )
         return resp.json()
 
-    async def get_search_paths(self) -> List[str]:
+    async def get_search_paths(self) -> list[str]:
         """
         Retrieve DNS search paths.
 
@@ -613,12 +579,10 @@ class TailscaleClient:
             - Save paths:
                 `ts-proxy do get-search-paths -o search_paths.json`
         """
-        resp = await self._request(
-            "GET", f"/tailnet/{self.auth.tailnet}/dns/searchpaths"
-        )
+        resp = await self._request("GET", f"/tailnet/{self.auth.tailnet}/dns/searchpaths")
         return resp.json().get("searchPaths", [])
 
-    async def get_settings(self) -> Dict:
+    async def get_settings(self) -> dict:
         """
         Retrieve tailnet settings.
 
@@ -639,9 +603,7 @@ class TailscaleClient:
         return resp.json()
 
     @require_approval()
-    async def rename_device(
-        self, payload: DeviceNamePayload, rationale: str = ""
-    ) -> Dict:
+    async def rename_device(self, payload: DeviceNamePayload, rationale: str = "") -> dict:
         """
         Rename a device.
 
@@ -668,7 +630,7 @@ class TailscaleClient:
             "detail": f"Device renamed to {payload.name}",
         }
 
-    async def get_user(self, payload: UserIDPayload) -> Dict:
+    async def get_user(self, payload: UserIDPayload) -> dict:
         """
         Retrieve details for a specific user.
 
@@ -688,7 +650,7 @@ class TailscaleClient:
         resp = await self._request("GET", f"/users/{payload.user_id}")
         return resp.json()
 
-    async def get_webhook(self, payload: DeviceIDPayload) -> Dict:
+    async def get_webhook(self, payload: DeviceIDPayload) -> dict:
         """
         Retrieve details for a specific webhook.
 
@@ -708,7 +670,7 @@ class TailscaleClient:
         resp = await self._request("GET", f"/webhooks/{payload.device_id}")
         return resp.json()
 
-    async def list_authkeys(self) -> List[Dict]:
+    async def list_authkeys(self) -> list[dict]:
         """
         List all active auth keys.
 
@@ -728,7 +690,7 @@ class TailscaleClient:
         resp = await self._request("GET", f"/tailnet/{self.auth.tailnet}/keys")
         return resp.json().get("keys", [])
 
-    async def list_invitations(self) -> List[Dict]:
+    async def list_invitations(self) -> list[dict]:
         """
         List all pending invitations.
 
@@ -748,7 +710,7 @@ class TailscaleClient:
         resp = await self._request("GET", f"/tailnet/{self.auth.tailnet}/user-invites")
         return resp.json().get("invites", [])
 
-    async def list_posture_checks(self) -> List[Dict]:
+    async def list_posture_checks(self) -> list[dict]:
         """
         List all posture checks.
 
@@ -768,7 +730,7 @@ class TailscaleClient:
         resp = await self._request("GET", f"/tailnet/{self.auth.tailnet}/posture")
         return resp.json().get("postureChecks", [])
 
-    async def list_devices(self) -> List[Dict]:
+    async def list_devices(self) -> list[dict]:
         """
         List all devices in the tailnet.
 
@@ -789,7 +751,7 @@ class TailscaleClient:
         resp = await self._request("GET", f"/tailnet/{self.auth.tailnet}/devices")
         return resp.json().get("devices", [])
 
-    async def list_webhooks(self) -> List[Dict]:
+    async def list_webhooks(self) -> list[dict]:
         """
         List all configured webhooks.
 
@@ -809,7 +771,7 @@ class TailscaleClient:
         resp = await self._request("GET", f"/tailnet/{self.auth.tailnet}/webhooks")
         return resp.json().get("webhooks", [])
 
-    async def list_users(self) -> List[Dict]:
+    async def list_users(self) -> list[dict]:
         """
         List all users in the tailnet.
 
@@ -830,7 +792,7 @@ class TailscaleClient:
         return resp.json().get("users", [])
 
     @require_approval()
-    async def restore_user(self, payload: UserIDPayload, rationale: str = "") -> Dict:
+    async def restore_user(self, payload: UserIDPayload, rationale: str = "") -> dict:
         """
         Restore a suspended user.
 
@@ -852,9 +814,7 @@ class TailscaleClient:
         return {"status": resp.status_code, "detail": "User restored"}
 
     @require_approval()
-    async def rotate_webhook_secret(
-        self, payload: DeviceIDPayload, rationale: str = ""
-    ) -> Dict:
+    async def rotate_webhook_secret(self, payload: DeviceIDPayload, rationale: str = "") -> dict:
         """
         Rotate the shared secret for a webhook.
 
@@ -877,7 +837,7 @@ class TailscaleClient:
 
     async def set_device_key_expiry(
         self, payload: DeviceKeyExpiryPayload, rationale: str = ""
-    ) -> Dict:
+    ) -> dict:
         """
         Disable/Enable node key expiry for a device.
 
@@ -904,9 +864,7 @@ class TailscaleClient:
         return {"status": resp.status_code, "detail": "Device key expiry updated"}
 
     @require_approval()
-    async def set_subnet_routes(
-        self, payload: SubnetRoutesPayload, rationale: str = ""
-    ) -> Dict:
+    async def set_subnet_routes(self, payload: SubnetRoutesPayload, rationale: str = "") -> dict:
         """
         Configure subnet routes for a device.
 
@@ -933,7 +891,7 @@ class TailscaleClient:
         return {"status": resp.status_code, "detail": "Subnet routes updated"}
 
     @require_approval()
-    async def suspend_user(self, payload: UserIDPayload, rationale: str = "") -> Dict:
+    async def suspend_user(self, payload: UserIDPayload, rationale: str = "") -> dict:
         """
         Suspend a user account.
 
@@ -954,7 +912,7 @@ class TailscaleClient:
         resp = await self._request("POST", f"/users/{payload.user_id}/suspend")
         return {"status": resp.status_code, "detail": "User suspended"}
 
-    async def test_webhook(self, payload: DeviceIDPayload) -> Dict:
+    async def test_webhook(self, payload: DeviceIDPayload) -> dict:
         """
         Send a test event to a webhook.
 
@@ -979,7 +937,7 @@ class TailscaleClient:
         self,
         payload: ACLUpdatePayload,
         rationale: str = "",
-        original_payload: Optional[Dict] = None,
+        original_payload: dict | None = None,
     ) -> bool:
         """
         Update the tailnet Access Control List (ACL).
@@ -1004,17 +962,13 @@ class TailscaleClient:
         }
         async with httpx.AsyncClient() as client:
             url = f"{self.BASE_URL}/tailnet/{self.auth.tailnet}/acl"
-            resp = await client.post(
-                url, headers=headers, content=payload.hujson_payload
-            )
+            resp = await client.post(url, headers=headers, content=payload.hujson_payload)
             if resp.status_code >= 400:
                 raise SecureProxyError(f"Failed to update ACL: {resp.text}")
             return {"status": resp.status_code, "detail": "ACL updated successfully"}
 
     @require_approval()
-    async def update_contacts(
-        self, payload: ContactPayload, rationale: str = ""
-    ) -> Dict:
+    async def update_contacts(self, payload: ContactPayload, rationale: str = "") -> dict:
         """
         Update tailnet contact information.
 
@@ -1046,8 +1000,8 @@ class TailscaleClient:
         self,
         payload: DeviceUpdatePayload,
         rationale: str = "",
-        original_payload: Optional[Dict] = None,
-    ) -> Dict:
+        original_payload: dict | None = None,
+    ) -> dict:
         """
         Update device attributes.
 
@@ -1076,7 +1030,7 @@ class TailscaleClient:
     @require_approval()
     async def update_dns_nameservers(
         self, payload: NameserversPayload, rationale: str = ""
-    ) -> Dict:
+    ) -> dict:
         """
         Update global DNS nameservers.
 
@@ -1104,7 +1058,7 @@ class TailscaleClient:
     @require_approval()
     async def update_dns_preferences(
         self, payload: DNSPreferencesPayload, rationale: str = ""
-    ) -> Dict:
+    ) -> dict:
         """
         Update DNS preferences.
 
@@ -1130,9 +1084,7 @@ class TailscaleClient:
         return {"status": resp.status_code, "detail": "DNS preferences updated"}
 
     @require_approval()
-    async def update_posture_check(
-        self, payload: PostureCheckPayload, rationale: str = ""
-    ) -> Dict:
+    async def update_posture_check(self, payload: PostureCheckPayload, rationale: str = "") -> dict:
         """
         Update an existing posture check.
 
@@ -1163,9 +1115,7 @@ class TailscaleClient:
         return resp.json()
 
     @require_approval()
-    async def update_search_paths(
-        self, payload: SearchPathsPayload, rationale: str = ""
-    ) -> Dict:
+    async def update_search_paths(self, payload: SearchPathsPayload, rationale: str = "") -> dict:
         """
         Update DNS search paths.
 
@@ -1191,9 +1141,7 @@ class TailscaleClient:
         return {"status": resp.status_code, "detail": "DNS search paths updated"}
 
     @require_approval()
-    async def update_settings(
-        self, payload: SettingsPayload, rationale: str = ""
-    ) -> Dict:
+    async def update_settings(self, payload: SettingsPayload, rationale: str = "") -> dict:
         """
         Update tailnet settings.
 
@@ -1219,9 +1167,7 @@ class TailscaleClient:
         return {"status": resp.status_code, "detail": "Settings updated"}
 
     @require_approval()
-    async def update_user_role(
-        self, payload: UserRolePayload, rationale: str = ""
-    ) -> Dict:
+    async def update_user_role(self, payload: UserRolePayload, rationale: str = "") -> dict:
         """
         Update a user's role.
 

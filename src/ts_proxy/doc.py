@@ -3,13 +3,12 @@ import json
 import re
 from typing import (
     Any,
-    Dict,
-    Optional,
-    get_type_hints,
     Union,
-    get_origin,
     get_args,
+    get_origin,
+    get_type_hints,
 )
+
 from pydantic import BaseModel
 
 
@@ -55,7 +54,7 @@ def get_simplified_type_name(typ: Any) -> Any:
     return s.strip()
 
 
-def parse_docstring(docstring: Optional[str]) -> Dict[str, str]:
+def parse_docstring(docstring: str | None) -> dict[str, str]:
     """
     Split docstring into tiers:
     - description: Everything before 'Parameters:' (Summary + Body)
@@ -75,7 +74,7 @@ def parse_docstring(docstring: Optional[str]) -> Dict[str, str]:
     }
 
 
-def get_function_schema(func: Any, full: bool = True) -> Dict[str, Any]:
+def get_function_schema(func: Any, full: bool = True) -> dict[str, Any]:
     """Return a parameter/type map for a function. If full=True, use Pydantic JSON schema."""
     hints = get_type_hints(func)
     sig = inspect.signature(func)

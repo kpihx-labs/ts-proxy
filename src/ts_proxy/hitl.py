@@ -1,23 +1,26 @@
-from pathlib import Path
-import os
 import asyncio
 import json
+import os
 import sys
+import threading
 import uuid
 import webbrowser
-import threading
+from collections.abc import Callable, Coroutine
 from dataclasses import dataclass
-from http.server import BaseHTTPRequestHandler, HTTPServer
-from typing import Any, Dict, Optional, Callable, Coroutine
 from functools import wraps
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+from typing import Any, ClassVar
 
-from .exceptions import SecureProxyError
+from .config import (
+    HITL_HOST as CONFIG_HOST,
+)
 from .config import (
     HITL_MAX_RETRIES,
     REQUIRED_RATIONALE,
     get_hitl_port,
-    HITL_HOST as CONFIG_HOST,
 )
+from .exceptions import SecureProxyError
 
 # --- ANSI Colors for TUI ---
 CYAN = "\033[0;36m"
@@ -31,14 +34,14 @@ NC = "\033[0m"
 @dataclass
 class HITLResponse:
     status: str  # "APPROVED", "REJECTED", "ADJUSTED"
-    payload: Optional[Any] = None
+    payload: Any | None = None
     comment: str = ""
 
 
 class HITLServer(BaseHTTPRequestHandler):
     """Centralized HITL UI Server with Glassmorphism design."""
 
-    active_requests: Dict[str, Dict[str, Any]] = {}
+    active_requests: ClassVar[dict[str, dict[str, Any]]] = {}
 
     def log_message(self, format, *args):
         pass
@@ -72,9 +75,7 @@ class HITLServer(BaseHTTPRequestHandler):
                 payload = data.get("payload")
                 req = self.active_requests[request_id]
 
-                print(
-                    f"{GREEN}✓ HITL Submission received: {status} for {request_id}{NC}"
-                )
+                print(f"{GREEN}✓ HITL Submission received: {status} for {request_id}{NC}")
 
                 req["result"] = HITLResponse(
                     status=status, payload=payload, comment=data.get("comment", "")
@@ -92,7 +93,7 @@ class HITLServer(BaseHTTPRequestHandler):
                 print(f"{RED}❌ HITL Error: request_id {request_id} not found{NC}")
                 self.send_error(404)
 
-    def _render_ui(self, request_id: str, req: Dict[str, Any]) -> str:
+    def _render_ui(self, request_id: str, req: dict[str, Any]) -> str:
         """Renders the UI using specific or default template."""
         func_name = req["func_name"]
 
@@ -134,23 +135,17 @@ class HITLServer(BaseHTTPRequestHandler):
         return rendered
 
 
-def _terminal_prompt(request_id: str, req: Dict[str, Any]):
+def _terminal_prompt(request_id: str, req: dict[str, Any]):
     """TUI Fallback for terminal-based approval."""
     print(f"\n{YELLOW}{BOLD}⚠️  HITL TERMINAL FALLBACK ACTIVE{NC}")
     print(f"{CYAN}Function:{NC} {req['func_name']}")
     if req.get("rationale"):
         print(f"{CYAN}Rationale:{NC} {req['rationale']}")
-    payload_display = (
-        req["payload"] if req.get("is_text") else json.dumps(req["payload"], indent=2)
-    )
+    payload_display = req["payload"] if req.get("is_text") else json.dumps(req["payload"], indent=2)
     print(f"{CYAN}Content:{NC}\n{payload_display}")
 
     while True:
-        choice = (
-            input(f"\n{BOLD}[A]pprove | [R]eject | [E]dit | [C]omment ? {NC}")
-            .strip()
-            .lower()
-        )
+        choice = input(f"\n{BOLD}[A]pprove | [R]eject | [E]dit | [C]omment ? {NC}").strip().lower()
 
         if choice == "a":
             req["result"] = HITLResponse(status="APPROVED", payload=req["payload"])
@@ -166,9 +161,7 @@ def _terminal_prompt(request_id: str, req: Dict[str, Any]):
             print(f"{GREEN}✓ Comment attached. Please Approve or Reject now.{NC}")
             req["comment_buffer"] = comment
         elif choice == "e":
-            print(
-                f"{YELLOW}Paste the new content below (Press Ctrl+D when finished):{NC}"
-            )
+            print(f"{YELLOW}Paste the new content below (Press Ctrl+D when finished):{NC}")
             try:
                 new_str = sys.stdin.read()
                 if not req.get("is_text"):
@@ -184,8 +177,8 @@ async def request_text_edit(
     name: str,
     initial_text: str,
     rationale: str = "",
-    original_text: Optional[str] = None,
-) -> Optional[str]:
+    original_text: str | None = None,
+) -> str | None:
     """Trigger a web UI for bulk text editing (e.g. config)."""
     response = await request_approval(
         name,
@@ -204,7 +197,7 @@ async def request_approval(
     payload: Any,
     is_text: bool = False,
     rationale: str = "",
-    original_payload: Optional[Any] = None,
+    original_payload: Any | None = None,
 ) -> HITLResponse:
     if REQUIRED_RATIONALE and not rationale:
         raise SecureProxyError(f"Rationale is required for action: {func_name}")
@@ -291,9 +284,7 @@ def require_approval():
                 return await func(self, *args, **kwargs)
 
             payload_dict = (
-                payload_obj.model_dump()
-                if hasattr(payload_obj, "model_dump")
-                else payload_obj
+                payload_obj.model_dump() if hasattr(payload_obj, "model_dump") else payload_obj
             )
 
             # Extract rationale and original_payload from kwargs if present
@@ -309,9 +300,7 @@ def require_approval():
 
             if response.status == "REJECTED":
                 raise SecureProxyError(
-                    f"Rejected: {response.comment}"
-                    if response.comment
-                    else "Action rejected."
+                    f"Rejected: {response.comment}" if response.comment else "Action rejected."
                 )
 
             # If APPROVED or ADJUSTED (both return APPROVED status in this refined logic)

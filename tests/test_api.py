@@ -1,5 +1,7 @@
+from unittest.mock import MagicMock, patch
+
 import pytest
-from unittest.mock import patch, MagicMock
+
 from ts_proxy.api import AuthManager, TailscaleClient
 from ts_proxy.exceptions import SecureProxyError
 from ts_proxy.models import (
@@ -320,7 +322,7 @@ async def test_api_methods(
 
         assert result is not None
         mock_req.assert_called_once()
-        args, kwargs = mock_req.call_args
+        args, _kwargs = mock_req.call_args
         assert args[0] == expected_method
         assert args[1] == f"https://api.tailscale.com/api/v2{expected_url}"
 

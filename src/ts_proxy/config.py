@@ -1,8 +1,9 @@
 import os
-import yaml
-from pathlib import Path
 from functools import lru_cache
+from pathlib import Path
 from typing import Any
+
+import yaml
 
 try:
     from importlib.metadata import version as get_version
