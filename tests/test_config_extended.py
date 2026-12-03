@@ -1,14 +1,16 @@
-import pytest
 from pathlib import Path
-from unittest.mock import patch, mock_open
+from unittest.mock import mock_open, patch
+
+import pytest
+
 from ts_proxy.config import (
     _get_project_version,
     _read_yaml_mapping,
+    dump_config_text,
     get_config_value,
     set_config_value,
-    write_config_text,
-    dump_config_text,
     update_config,
+    write_config_text,
 )
 from ts_proxy.exceptions import SecureProxyError
 

@@ -1,8 +1,10 @@
 import json
+from unittest.mock import MagicMock, patch
+
 import pytest
 from typer.testing import CliRunner
+
 from ts_proxy.cli import app
-from unittest.mock import patch, MagicMock
 
 runner = CliRunner()
 

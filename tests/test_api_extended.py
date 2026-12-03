@@ -1,8 +1,10 @@
+from unittest.mock import AsyncMock, MagicMock, mock_open, patch
+
 import pytest
-from unittest.mock import patch, MagicMock, mock_open, AsyncMock
+
 from ts_proxy.api import AuthManager, TailscaleClient
 from ts_proxy.exceptions import SecureProxyError
-from ts_proxy.models import DeviceIDPayload, ACLUpdatePayload
+from ts_proxy.models import ACLUpdatePayload, DeviceIDPayload
 
 
 @pytest.mark.asyncio
@@ -33,9 +35,7 @@ async def test_auth_manager_token_read_error():
         patch("os.path.exists", return_value=True),
         patch(
             "builtins.open",
-            mock_open(
-                read_data='{"client_id": "id", "client_secret": "s", "tailnet": "t"}'
-            ),
+            mock_open(read_data='{"client_id": "id", "client_secret": "s", "tailnet": "t"}'),
         ),
     ):
         auth = AuthManager()

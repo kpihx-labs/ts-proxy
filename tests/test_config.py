@@ -1,17 +1,19 @@
-import pytest
 import os
 from pathlib import Path
 from unittest.mock import patch
+
+import pytest
+
 from ts_proxy.config import (
-    ensure_secure_infra,
-    load_config,
-    update_config,
-    write_config_text,
-    dump_config_text,
-    get_config_value,
     SecureProxyError,
     _get_project_version,
+    dump_config_text,
+    ensure_secure_infra,
+    get_config_value,
+    load_config,
     set_config_value,
+    update_config,
+    write_config_text,
 )
 
 
@@ -79,7 +81,7 @@ def test_config_env_vars(tmp_path):
         os.environ,
         {"TS_PROXY_DATA": str(custom_data), "TS_PROXY_CONFIG_PATH": str(custom_config)},
     ):
-        from ts_proxy.config import _resolve_data_dir, _resolve_config_path
+        from ts_proxy.config import _resolve_config_path, _resolve_data_dir
 
         assert _resolve_data_dir() == custom_data
         assert _resolve_config_path() == custom_config
@@ -88,16 +90,18 @@ def test_config_env_vars(tmp_path):
 def test_ensure_secure_infra_mkdir(tmp_path):
     data_dir = tmp_path / "new_data"
     tmp_dir = tmp_path / "new_tmp"
-    with patch("ts_proxy.config._resolve_data_dir", return_value=data_dir):
-        with patch(
+    with (
+        patch("ts_proxy.config._resolve_data_dir", return_value=data_dir),
+        patch(
             "ts_proxy.config.Path",
             side_effect=lambda x: tmp_dir if x == "/tmp/ts_proxy" else Path(x),
-        ):
-            with patch("os.umask"):
-                with patch("os.chmod"):
-                    ensure_secure_infra()
-                    assert data_dir.exists()
-                    # We can't easily check /tmp/ts_proxy because it's hardcoded but we mocked it
+        ),
+        patch("os.umask"),
+        patch("os.chmod"),
+    ):
+        ensure_secure_infra()
+        assert data_dir.exists()
+        # We can't easily check /tmp/ts_proxy because it's hardcoded but we mocked it
 
 
 @patch("os.chmod")

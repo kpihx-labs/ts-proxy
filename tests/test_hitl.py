@@ -1,6 +1,7 @@
 import re
-from ts_proxy.hitl import HITLServer
 from unittest.mock import MagicMock
+
+from ts_proxy.hitl import HITLServer
 
 
 def test_render_ui_default():

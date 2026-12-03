@@ -1,18 +1,20 @@
-import pytest
 import json
-from unittest.mock import patch, AsyncMock, mock_open
+from unittest.mock import AsyncMock, mock_open, patch
+
+import pytest
+from rich.panel import Panel
 from typer.testing import CliRunner
+
 from ts_proxy.cli import (
-    app,
-    parse_payload,
-    autosave_output,
     _render_as_table,
-    version_callback,
-    handle_error,
+    app,
+    autosave_output,
     get_client,
+    handle_error,
+    parse_payload,
+    version_callback,
 )
 from ts_proxy.exceptions import SecureProxyError
-from rich.panel import Panel
 
 runner = CliRunner()
 
@@ -60,13 +62,13 @@ def test_render_as_table_primitive():
 def test_version_callback():
     from typer import Exit
 
-    with patch("ts_proxy.cli.Console.print"):
-        with pytest.raises(Exit):
-            version_callback(True)
+    with patch("ts_proxy.cli.Console.print"), pytest.raises(Exit):
+        version_callback(True)
 
 
 def test_handle_error_validation():
     from pydantic import ValidationError
+
     from ts_proxy.models import DeviceIDPayload
 
     try:
@@ -198,7 +200,6 @@ def test_config_edit():
 def test_config_edit_cancel():
     def mock_run(coro):
         coro.close()
-        return None
 
     with (
         patch("ts_proxy.cli.dump_config_text", return_value="a: 1"),
@@ -303,9 +304,7 @@ def test_autosave_output_status_panels():
 
     with patch("ts_proxy.cli.console.print") as mock_print:
         my_func()
-        assert any(
-            isinstance(args[0], Panel) for args, kwargs in mock_print.call_args_list
-        )
+        assert any(isinstance(args[0], Panel) for args, kwargs in mock_print.call_args_list)
 
 
 def test_get_client_error():
