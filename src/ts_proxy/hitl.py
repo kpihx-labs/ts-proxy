@@ -3,13 +3,13 @@ import json
 import os
 import sys
 import threading
-import uuid
 import webbrowser
 from collections.abc import Callable, Coroutine
 from dataclasses import dataclass
 from functools import wraps
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
+from threading import Thread as _RealThread
 from typing import Any, ClassVar
 
 from .config import (
@@ -21,6 +21,14 @@ from .config import (
     get_hitl_port,
 )
 from .exceptions import SecureProxyError
+from .hitl_backend import (
+    ApprovalError,
+    ApprovalRequest,
+    canonical_status,
+    legacy_status,
+    provider_from_env,
+    validate_edited_payload,
+)
 
 # --- ANSI Colors for TUI ---
 CYAN = "\033[0;36m"
@@ -33,9 +41,12 @@ NC = "\033[0m"
 
 @dataclass
 class HITLResponse:
-    status: str  # "APPROVED", "REJECTED", "ADJUSTED"
+    status: str  # "APPROVED", "REJECTED", "ADJUSTED" (legacy UI/TUI status)
     payload: Any | None = None
     comment: str = ""
+    edited: bool = False
+    reviewer: str = ""
+    request_id: str = ""
 
 
 class HITLServer(BaseHTTPRequestHandler):
@@ -71,14 +82,22 @@ class HITLServer(BaseHTTPRequestHandler):
 
             request_id = data.get("id")
             if request_id in self.active_requests:
-                status = data.get("status")
+                try:
+                    status = legacy_status(data.get("status")).value
+                except ApprovalError:
+                    self.send_error(400, "Invalid HITL status.")
+                    return
                 payload = data.get("payload")
                 req = self.active_requests[request_id]
 
                 print(f"{GREEN}✓ HITL Submission received: {status} for {request_id}{NC}")
 
                 req["result"] = HITLResponse(
-                    status=status, payload=payload, comment=data.get("comment", "")
+                    status=status,
+                    payload=payload,
+                    comment=data.get("comment", ""),
+                    edited=bool(data.get("edited", False)),
+                    reviewer=str(data.get("reviewer", "")),
                 )
 
                 self.send_response(200)
@@ -87,8 +106,11 @@ class HITLServer(BaseHTTPRequestHandler):
                 self.wfile.write(json.dumps({"status": "ok"}).encode("utf-8"))
 
                 # Thread-safe event set
-                loop = req["loop"]
-                loop.call_soon_threadsafe(req["event"].set)
+                loop = req.get("loop")
+                if loop is not None:
+                    loop.call_soon_threadsafe(req["event"].set)
+                else:
+                    req["event"].set()
             else:
                 print(f"{RED}❌ HITL Error: request_id {request_id} not found{NC}")
                 self.send_error(404)
@@ -168,54 +190,28 @@ def _terminal_prompt(request_id: str, req: dict[str, Any]):
                     req["payload"] = json.loads(new_str)
                 else:
                     req["payload"] = new_str
+                req["edited"] = True
                 print(f"{GREEN}✓ Content updated.{NC}")
             except Exception as e:
                 print(f"{RED}❌ Invalid input: {e}{NC}")
 
 
-async def request_text_edit(
-    name: str,
-    initial_text: str,
-    rationale: str = "",
-    original_text: str | None = None,
-) -> str | None:
-    """Trigger a web UI for bulk text editing (e.g. config)."""
-    response = await request_approval(
-        name,
-        initial_text,
-        is_text=True,
-        rationale=rationale,
-        original_payload=original_text,
-    )
-    if response.status == "APPROVED":
-        return response.payload
-    return None
-
-
-async def request_approval(
-    func_name: str,
-    payload: Any,
-    is_text: bool = False,
-    rationale: str = "",
-    original_payload: Any | None = None,
-) -> HITLResponse:
-    if REQUIRED_RATIONALE and not rationale:
-        raise SecureProxyError(f"Rationale is required for action: {func_name}")
-
-    request_id = str(uuid.uuid4())
-    event = asyncio.Event()
-    loop = asyncio.get_running_loop()
-
+def _serve_local_review(request: ApprovalRequest, timeout: float | None = None) -> HITLResponse:
+    """Serve the unchanged loopback review UI and TUI fallback for one request."""
+    request_id = request.request_id
+    event = threading.Event()
     req_context = {
-        "func_name": func_name,
-        "payload": payload,
-        "original_payload": original_payload,
-        "is_text": is_text,
-        "rationale": rationale,
+        "func_name": request.action,
+        "payload": request.display_context.get("raw_payload", request.payload),
+        "original_payload": request.display_context.get(
+            "raw_original_payload", request.original_payload
+        ),
+        "is_text": request.display_context.get("is_text", False),
+        "rationale": request.rationale,
         "event": event,
-        "loop": loop,
         "result": None,
         "comment_buffer": "",
+        "edited": False,
     }
     HITLServer.active_requests[request_id] = req_context
 
@@ -231,6 +227,7 @@ async def request_approval(
             break
         except OSError as e:
             if i == max_retries - 1:
+                HITLServer.active_requests.pop(request_id, None)
                 raise SecureProxyError(f"Failed to start HITL server: {e}")
             continue
 
@@ -253,26 +250,143 @@ async def request_approval(
         http_thread = threading.Thread(target=serve_until_done, daemon=True)
         http_thread.start()
 
-        webbrowser.open(url)
-    except Exception:
-        pass
+        try:
+            webbrowser.open(url)
+        except Exception:
+            pass
 
-    if sys.stdin.isatty():
-        tui_thread = threading.Thread(
-            target=_terminal_prompt, args=(request_id, req_context), daemon=True
+        if sys.stdin.isatty():
+            tui_thread = threading.Thread(
+                target=_terminal_prompt, args=(request_id, req_context), daemon=True
+            )
+            tui_thread.start()
+
+        if not event.wait(timeout=timeout):
+            return HITLResponse(
+                status=legacy_status("rejected").value,
+                comment="HITL timeout expired (no response received)",
+            )
+
+        response = req_context["result"]
+        if response is None:
+            return HITLResponse(
+                status=legacy_status("rejected").value,
+                comment="HITL review produced no result",
+            )
+        if req_context["comment_buffer"] and not response.comment:
+            response.comment = req_context["comment_buffer"]
+        return response
+    finally:
+        HITLServer.active_requests.pop(request_id, None)
+        server.server_close()
+
+
+def _configured_timeout() -> float:
+    """Resolve HITL_TIMEOUT (env wins; default remains an override hook)."""
+    from .config import hitl_config
+
+    return hitl_config().timeout
+
+
+async def _run_provider(provider, request: ApprovalRequest):
+    """Run a blocking provider off the event loop without losing exceptions."""
+    loop = asyncio.get_running_loop()
+    done = asyncio.Event()
+    box: dict[str, Any] = {}
+
+    def target():
+        try:
+            box["response"] = provider.request_approval(request)
+        except BaseException as exc:  # propagation happens on the awaiting coroutine
+            box["error"] = exc
+        finally:
+            loop.call_soon_threadsafe(done.set)
+
+    _RealThread(target=target, daemon=True).start()
+    await done.wait()
+    if "error" in box:
+        raise box["error"]
+    return box["response"]
+
+
+async def request_text_edit(
+    name: str,
+    initial_text: str,
+    rationale: str = "",
+    original_text: str | None = None,
+) -> str | None:
+    """Trigger a web UI for bulk text editing (e.g. config)."""
+    response = await request_approval(
+        name,
+        initial_text,
+        is_text=True,
+        rationale=rationale,
+        original_payload=original_text,
+    )
+    if canonical_status(response.status) == "approved":
+        payload = response.payload
+        if isinstance(payload, dict) and set(payload) == {"value"}:
+            return payload["value"]
+        return payload
+    return None
+
+
+async def request_approval(
+    func_name: str,
+    payload: Any,
+    is_text: bool = False,
+    rationale: str = "",
+    original_payload: Any | None = None,
+    *,
+    locked_fields: tuple[str, ...] | list[str] = (),
+    identity_fields: tuple[str, ...] | list[str] = (),
+    actor: str = "",
+    review_mode: str = "card",
+    risk_level: str = "medium",
+    provider=None,
+) -> HITLResponse:
+    """Run one canonical HITL review and block until a provider decides.
+
+    The backend is selected by HITL_BACKEND (local-web by default, external for
+    the universal approval service). Provider failures, signature mismatches,
+    locked-field violations and timeouts fail closed with a rejected response.
+    """
+    if REQUIRED_RATIONALE and not rationale:
+        raise SecureProxyError(f"Rationale is required for action: {func_name}")
+
+    from .hitl_backend import build_request
+
+    request = build_request(
+        func_name,
+        payload,
+        locked_fields=locked_fields,
+        identity_fields=identity_fields,
+        actor=actor,
+        rationale=rationale,
+        original_payload=original_payload,
+        is_text=is_text,
+        review_mode=review_mode,
+        risk_level=risk_level,
+        timeout=_configured_timeout(),
+    )
+    try:
+        active = provider if provider is not None else provider_from_env()
+        response = await _run_provider(active, request)
+        response.request_id = request.request_id
+        validate_edited_payload(request.original_payload, response.payload, request.locked_fields)
+        return HITLResponse(
+            status=legacy_status(response.status).value,
+            payload=response.payload,
+            comment=response.comment,
+            edited=response.edited,
+            reviewer=response.reviewer,
+            request_id=response.request_id,
         )
-        tui_thread.start()
-
-    await event.wait()
-
-    response = req_context["result"]
-    if req_context["comment_buffer"] and not response.comment:
-        response.comment = req_context["comment_buffer"]
-
-    del HITLServer.active_requests[request_id]
-    server.server_close()
-
-    return response
+    except (ApprovalError, SecureProxyError) as exc:
+        return HITLResponse(
+            status=legacy_status("rejected").value,
+            comment=f"HITL {exc}" if isinstance(exc, ApprovalError) else str(exc),
+        )
 
 
 def require_approval():
@@ -287,25 +401,33 @@ def require_approval():
                 payload_obj.model_dump() if hasattr(payload_obj, "model_dump") else payload_obj
             )
 
-            # Extract rationale and original_payload from kwargs if present
+            # Extract rationale, original_payload and locked fields from kwargs
             rationale = kwargs.get("rationale", "")
             original_payload = kwargs.get("original_payload")
+            locked_fields = kwargs.get("locked_fields", ())
 
             response = await request_approval(
                 func.__name__,
                 payload_dict,
                 rationale=rationale,
                 original_payload=original_payload,
+                locked_fields=locked_fields,
             )
 
-            if response.status == "REJECTED":
+            if canonical_status(response.status) == "rejected":
                 raise SecureProxyError(
                     f"Rejected: {response.comment}" if response.comment else "Action rejected."
                 )
 
             # If APPROVED or ADJUSTED (both return APPROVED status in this refined logic)
             if response.payload:
+                if isinstance(payload_dict, dict) and locked_fields:
+                    try:
+                        validate_edited_payload(payload_dict, response.payload, locked_fields)
+                    except ApprovalError as exc:
+                        raise SecureProxyError(f"Rejected: {exc}") from exc
                 if hasattr(payload_obj, "model_validate"):
+                    # Schema re-validation of the (possibly edited) payload.
                     new_payload = payload_obj.__class__.model_validate(response.payload)
                     if kwargs.get("payload"):
                         kwargs["payload"] = new_payload

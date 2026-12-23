@@ -1,4 +1,5 @@
 import os
+from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -223,9 +224,61 @@ def set_config_value(path: str, value: Any, config_path=CONFIG_PATH) -> Any:
 _config = load_config()
 _hitl_config = _config.get("hitl", {})
 
+# --- Universal HITL backend configuration (environment) ---
+ENV_HITL_BACKEND = "HITL_BACKEND"
+ENV_HITL_URL = "HITL_URL"
+ENV_HITL_TOKEN = "HITL_TOKEN"
+ENV_HITL_SIGNING_SECRET = "HITL_SIGNING_SECRET"
+ENV_HITL_TIMEOUT = "HITL_TIMEOUT"
+DEFAULT_HITL_BACKEND = "local-web"
+DEFAULT_HITL_TIMEOUT = 600.0
+ALLOWED_HITL_BACKENDS = ("local-web", "external")
+
+
+@dataclass(frozen=True)
+class HitlConfig:
+    """Resolved configuration for the universal HITL approval boundary."""
+
+    backend: str = DEFAULT_HITL_BACKEND
+    url: str = ""
+    token: str = ""
+    signing_secret: str = ""
+    timeout: float = DEFAULT_HITL_TIMEOUT
+
+
+def hitl_config() -> HitlConfig:
+    """Read HITL backend settings from the environment.
+
+    Returns:
+        HitlConfig: Resolved settings; defaults to the legacy loopback web UI.
+
+    Raises:
+        SecureProxyError: When HITL_BACKEND is neither local-web nor external.
+    """
+    backend = os.environ.get(ENV_HITL_BACKEND, DEFAULT_HITL_BACKEND).strip().lower()
+    if backend not in ALLOWED_HITL_BACKENDS:
+        raise SecureProxyError(
+            f"Unknown HITL_BACKEND={backend!r} (expected 'local-web' or 'external')."
+        )
+    raw_timeout = os.environ.get(ENV_HITL_TIMEOUT)
+    timeout = DEFAULT_HITL_TIMEOUT
+    if raw_timeout is not None and raw_timeout.strip():
+        try:
+            timeout = float(raw_timeout)
+        except ValueError:
+            timeout = DEFAULT_HITL_TIMEOUT
+    return HitlConfig(
+        backend=backend,
+        url=os.environ.get(ENV_HITL_URL, ""),
+        token=os.environ.get(ENV_HITL_TOKEN, ""),
+        signing_secret=os.environ.get(ENV_HITL_SIGNING_SECRET, ""),
+        timeout=timeout,
+    )
+
+
 HITL_HOST = str(_hitl_config.get("host", "127.0.0.1"))
 _DEFAULT_HITL_PORT = int(_hitl_config.get("port", 1143))
-HITL_TIMEOUT_SECONDS = int(_hitl_config.get("timeout_seconds", 120))
+HITL_TIMEOUT_SECONDS = int(_hitl_config.get("timeout_seconds", DEFAULT_HITL_TIMEOUT))
 HITL_MAX_RETRIES = int(_hitl_config.get("max_retries", 5))
 REQUIRED_RATIONALE = bool(_hitl_config.get("required_rationale", True))
 

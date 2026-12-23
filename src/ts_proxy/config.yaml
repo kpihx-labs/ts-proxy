@@ -1,7 +1,7 @@
 hitl:
   host: 127.0.0.1
   port: 1143
-  timeout_seconds: 120
+  timeout_seconds: 600
   required_rationale: true
 
 log_level: INFO

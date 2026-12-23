@@ -155,6 +155,7 @@ All destructive or administrative operations require human validation via a dual
     *   **Feedback**: Users can leave comments that are logged for the AI agent's context.
 *   **Channel 2: TUI Fallback**: Automatic terminal prompt if no browser is available (headless/TTY).
     *   Supports `Approve`, `Reject`, and `Edit` cycles directly in the terminal.
+*   **Universal Approval Boundary**: `HITL_BACKEND=local-web|external` selects the loopback UI/TUI or an external approval service (`HITL_URL`, `HITL_TOKEN`, `HITL_SIGNING_SECRET`, `HITL_TIMEOUT`). Canonical statuses `approved|rejected|adjusted` map to `APPROVED|REJECTED|ADJUSTED`. Responses are verified with HMAC-SHA256 over canonical JSON, locked/identity fields are enforced, and signature/locked-field/timeout errors fail closed.
 
 ---
 

@@ -68,6 +68,24 @@ ts-proxy admin login
 ts-proxy admin status
 ```
 
+## Universal HITL Backends
+
+Approval requests and responses follow the shared universal HITL contract
+(`canonical_json` signing, `locked_fields`, canonical statuses
+`approved|rejected|adjusted`). The backend is selected by environment:
+
+| Variable | Purpose |
+|----------|---------|
+| `HITL_BACKEND` | `local-web` (default: loopback review UI + TUI fallback) or `external` |
+| `HITL_URL` | Base URL of the external approval service (required for `external`) |
+| `HITL_TOKEN` | Bearer token for `POST /approvals` and `GET /approvals/{id}` |
+| `HITL_SIGNING_SECRET` | HMAC-SHA256 secret used to verify signed responses |
+| `HITL_TIMEOUT` | Approval wait in seconds (default: `600`) |
+
+Legacy UI/TUI statuses `APPROVED|REJECTED|ADJUSTED` map to canonical
+`approved|rejected|adjusted`. Signature mismatches, locked-field violations,
+configuration errors and timeouts fail closed (the action is never executed).
+
 ## Architecture
 
 - **Core**: Python 3.12 (uv)
