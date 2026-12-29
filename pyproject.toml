@@ -1,8 +1,9 @@
 [project]
 name = "ts-proxy"
-version = "1.2.2"
+version = "1.2.3"
 description = "Serverless Sovereign MCP Proxy for Tailscale Network Management"
 readme = "README.md"
+license = "BUSL-1.1"
 authors = [
     { name = "KpihX", email = "kapoivha@gmail.com" }
 ]
@@ -27,6 +28,7 @@ dev = [
     "pytest>=9.0.2",
     "pytest-asyncio>=0.23.5",
     "pytest-cov>=7.0.0",
+    "pytest-timeout>=2.4.0",
 ]
 
 [tool.pytest.ini_options]
