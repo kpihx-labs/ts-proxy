@@ -11,7 +11,6 @@ import functools
 import json
 import os
 import sys
-import tempfile
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -85,11 +84,11 @@ def autosave_output(func: Callable):
             return
 
         # OS Agnostic Autosave path
-        tmp_dir = Path(tempfile.gettempdir()) / "ts-proxy"
+        tmp_dir = Path("/var/tmp/ts-proxy")
         tmp_dir.mkdir(parents=True, exist_ok=True)
         autosave_path = tmp_dir / f"last_{func.__name__.replace('_', '-')}.json"
 
-        # Always save raw JSON to /tmp
+        # Always save raw JSON to /var/tmp
         with open(autosave_path, "w") as f:
             json.dump(result, f, indent=2)
 

@@ -49,7 +49,7 @@ def ensure_secure_infra():
     os.umask(0o077)
 
     data_dir = _resolve_data_dir()
-    tmp_dir = Path("/tmp/ts_proxy")
+    tmp_dir = Path("/var/tmp/ts_proxy")
 
     # 1. Secure Main Data Directory (700)
     if not data_dir.exists():

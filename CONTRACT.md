@@ -68,7 +68,7 @@ Transparency on where data lives, how it persists, and its security policy.
 | **Secrets** | `.../secrets.json` | `600` |
 | **Config** | `.../config.yaml` | `600` |
 | **Logs** | `.../proxy.log` | `600` |
-| **Autosave** | `/tmp/ts_proxy/` | `700` |
+| **Autosave** | `/var/tmp/ts_proxy/` | `700` |
 
 ### 1.4 The Help Engine (Two-Tier Documentation)
 `ts-proxy` utilizes a dynamic introspection engine to provide two levels of assistance:

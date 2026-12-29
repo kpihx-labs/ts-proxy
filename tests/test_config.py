@@ -94,14 +94,14 @@ def test_ensure_secure_infra_mkdir(tmp_path):
         patch("ts_proxy.config._resolve_data_dir", return_value=data_dir),
         patch(
             "ts_proxy.config.Path",
-            side_effect=lambda x: tmp_dir if x == "/tmp/ts_proxy" else Path(x),
+            side_effect=lambda x: tmp_dir if x == "/var/tmp/ts_proxy" else Path(x),
         ),
         patch("os.umask"),
         patch("os.chmod"),
     ):
         ensure_secure_infra()
         assert data_dir.exists()
-        # We can't easily check /tmp/ts_proxy because it's hardcoded but we mocked it
+        # We can't easily check /var/tmp/ts_proxy because it's hardcoded but we mocked it
 
 
 @patch("os.chmod")

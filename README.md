@@ -31,7 +31,7 @@ Part of the **KpihX-Labs** architecture, `ts-proxy` is a secure CLI tool install
    AI Agent ──▶ ts-proxy ──▶ [uv tool install] ──▶ Tailscale API
                 │             │
                 │             └─▶ [HITL Approval Web UI]
-                └─▶ [Autosave: /tmp/ts-proxy/]
+                └─▶ [Autosave: /var/tmp/ts-proxy/]
 ```
 
 ## Usage

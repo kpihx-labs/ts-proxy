@@ -30,7 +30,7 @@ def audit():
     ensure_secure_infra()
     
     data_dir = Path.home() / ".config" / "ts-proxy"
-    tmp_dir = Path("/tmp/ts_proxy")
+    tmp_dir = Path("/var/tmp/ts_proxy")
     
     all_passed = True
     

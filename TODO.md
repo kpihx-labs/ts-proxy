@@ -5,7 +5,7 @@
 - [x] **Decorator Pattern**: Seamless @require_approval integration for critical operations.
 - [x] **RPC 2.0 CLI Pattern**: Decoupled business logic from CLI flags.
 - [x] **Dynamic Documentation Engine**: Automated extraction of rich docstrings and JSON schemas.
-- [x] **Automatic Autosave**: All outputs mirrored to `/tmp/ts_proxy/`.
+- [x] **Automatic Autosave**: All outputs mirrored to `/var/tmp/ts_proxy/`.
 - [x] **Project Hygiene**: Full quality gate with `uv`, `pytest`, and `ruff`.
 - [x] **Config Dir Migration (v1.2.0)**: Default config moved from `~/.ts_proxy` to `~/.config/ts-proxy/`. Persisted `secrets.json` migrated (structure kept as expected by `AuthManager` — `.env` format is NOT used by the code).
 
